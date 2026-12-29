@@ -1,5 +1,4 @@
 /* PayPulse decision engine. All payment operations are simulated. */
-const M = typeof MODEL !== "undefined" ? MODEL : require("./model.js");
 const codes = {
  BANK_TIMEOUT: {label:"Bank timeout",owner:"Payment operations",type:"Transient",evidence:"The issuer did not respond within the allowed window.",action:"Verify the final settlement status with the provider. If the payment is confirmed failed, offer a new customer-authorized payment attempt.",guard:"Do not retry an unresolved payment."},
  GATEWAY_ERROR: {label:"Gateway error",owner:"Payment engineering",type:"Transient",evidence:"The payment gateway returned an unavailable or processing error.",action:"Check provider availability and incident health. Once resolved, offer a new attempt only after confirming no successful charge.",guard:"Never replay an unknown or pending transaction."},
@@ -8,7 +7,7 @@ const codes = {
  RISK_BLOCK:{label:"Risk blocked",owner:"Risk operations",type:"Restricted",evidence:"A risk control prevented this payment.",action:"Escalate to the risk team for review. Do not bypass the risk decision.",guard:"Automatic recovery is prohibited."},
  UNKNOWN:{label:"Unknown failure",owner:"Payment operations",type:"Unresolved",evidence:"No recognized failure code was supplied.",action:"Reconcile payment state and inspect provider event logs before choosing next steps.",guard:"Do not initiate a payment while status is unclear."}
 };
-const methods=M.methods;
+const methods=["UPI","Card","Net banking","Wallet"];
 const statuses=["Captured","Failed","Pending"];
 function validate(t){
  if(!t.id || String(t.id).length>100) throw Error("Payment ID is required (max 100 characters).");
@@ -20,19 +19,12 @@ function validate(t){
  if(t.status==="Failed"&&!Object.hasOwn(codes,t.code)) throw Error("Unknown failure code; use UNKNOWN.");
  return t;
 }
-function probability(t){
- validate(t);
- if(t.status!=="Failed") return null;
- const x=[Math.log1p(t.amount)/10,t.attempts/5,t.minutes/120,...methods.map(a=>Number(a===t.method)),...M.codes.map(a=>Number(a===t.code))];
- const z=M.bias+x.reduce((s,v,i)=>s+v*M.weights[i],0);
- return 1/(1+Math.exp(-z));
-}
 function diagnose(t){
  validate(t);
  if(t.status==="Captured") return {label:"Payment captured",owner:"None",type:"Closed",evidence:"Input status reports a captured payment.",action:"No recovery action is needed.",guard:"Do not initiate another payment.",score:null,eligible:false,priority:"Closed"};
  if(t.status==="Pending") return {label:"Status unresolved",owner:"Payment operations",type:"Pending",evidence:"The transaction has not reached a known final state.",action:"Reconcile with the payment provider and wait for final status.",guard:"No retry or customer follow-up until status is confirmed.",score:null,eligible:false,priority:"Review"};
- const p=probability(t), c=codes[t.code];
- return {...c,score:p,eligible:c.type==="Transient",priority:t.code==="RISK_BLOCK"||t.amount>=15000?"High":p>=.5?"Medium":"Review"};
+ const c=codes[t.code];
+ return {...c,score:null,eligible:c.type==="Transient",priority:t.code==="RISK_BLOCK"||t.amount>=15000?"High":c.type==="Transient"?"Review":"Standard"};
 }
 function summarize(rows){
  const failed=rows.filter(t=>t.status==="Failed"), captured=rows.filter(t=>t.status==="Captured"), pending=rows.filter(t=>t.status==="Pending");
@@ -87,4 +79,4 @@ function parseCSV(text){
   }catch(e){throw Error("Row "+(i+2)+": "+e.message);}
  });
 }
-if(typeof module!=="undefined")module.exports={codes,methods,statuses,validate,probability,diagnose,summarize,detectIncidents,seedData,parseCSV};
+if(typeof module!=="undefined")module.exports={codes,methods,statuses,validate,diagnose,summarize,detectIncidents,seedData,parseCSV};

@@ -2,3 +2,6 @@
 node_modules/
 __pycache__/
 *.pyc
+data/paypulse.sqlite
+data/paypulse.sqlite-shm
+data/paypulse.sqlite-wal

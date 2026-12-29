@@ -1,8 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {seedData,diagnose,summarize,detectIncidents,parseCSV,probability}=require('../engine');
+const {seedData,diagnose,summarize,detectIncidents,parseCSV}=require('../engine');
 const base={id:'p1',method:'UPI',amount:1000,minutes:10,attempts:1,status:'Failed',code:'BANK_TIMEOUT'};
 test('deterministic dataset and totals',()=>{const a=seedData(),b=seedData();assert.deepEqual(a,b);const s=summarize(a);assert.equal(s.total,90);assert.equal(s.total,s.captured+s.failed+s.pending);assert.equal(s.failed,s.breakdown.reduce((x,y)=>x+y.count,0));assert.ok(s.transientValue<=s.failedValue);});
-test('model differentiates transient and risk blocked',()=>{assert.ok(probability(base)>probability({...base,code:'RISK_BLOCK'}));assert.ok(probability(base)>0&&probability(base)<1);assert.equal(diagnose({...base,code:'RISK_BLOCK'}).eligible,false);});
-test('pending and captured are never scored or eligible',()=>{for(const status of ['Captured','Pending']){const d=diagnose({...base,status});assert.equal(d.score,null);assert.equal(d.eligible,false);}});
+test('recovery is not predicted without linked retry outcomes',()=>{for(const status of ['Failed','Captured','Pending']){const d=diagnose({...base,status});assert.equal(d.score,null);assert.equal(d.eligible,status==='Failed');}assert.equal(diagnose({...base,code:'RISK_BLOCK'}).eligible,false);});
 test('demo incident is detected',()=>{const a=detectIncidents(seedData());assert.ok(a.some(i=>i.method==='UPI'&&i.code==='BANK_TIMEOUT'&&i.count>=6));assert.equal(detectIncidents([base,base]).length,0);});
 test('CSV parse and malformed data',()=>{const h='id,method,amount,minutes,attempts,status,code\n';assert.deepEqual(parseCSV(h+'p1,UPI,1000,10,1,Failed,BANK_TIMEOUT'),[base]);assert.throws(()=>parseCSV(h+'p1,UPI,0,10,1,Failed,BANK_TIMEOUT'));assert.throws(()=>parseCSV(h+'p1,UPI,1000,10,1,Failed,BOGUS'));assert.throws(()=>parseCSV(h+'p1,UPI,1000,10,1,Failed,BANK_TIMEOUT\np1,UPI,1000,10,1,Failed,BANK_TIMEOUT'));});

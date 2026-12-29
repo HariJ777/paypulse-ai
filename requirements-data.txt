@@ -1,0 +1,2 @@
+# Data preprocessing dependency used by training/preprocess_dataset.py
+pandas==2.3.3
